@@ -57,6 +57,9 @@ export async function executeTask(task: Task): Promise<ExecutionResult> {
 
   // First, ensure we're on main/master and pull latest
   try {
+    // Stash any local changes to avoid conflicts
+    await runCommand("git", ["stash", "--include-untracked"], repoPath);
+
     // Fetch all branches
     await runCommand("git", ["fetch", "origin"], repoPath);
 
@@ -70,12 +73,14 @@ export async function executeTask(task: Task): Promise<ExecutionResult> {
       // Create new branch from main/master
       console.log(`Branch ${task.branch} doesn't exist, creating it...`);
       // First checkout main to branch from
+      let baseBranch = "main";
       try {
         await runCommand("git", ["checkout", "main"], repoPath);
       } catch {
+        baseBranch = "master";
         await runCommand("git", ["checkout", "master"], repoPath);
       }
-      await runCommand("git", ["pull"], repoPath);
+      await runCommand("git", ["pull", "origin", baseBranch], repoPath);
       await runCommand("git", ["checkout", "-b", task.branch], repoPath);
     }
   } catch (err) {
