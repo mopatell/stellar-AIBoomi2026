@@ -35,7 +35,8 @@ export async function middleware(request: NextRequest) {
 
   // If no user and trying to access protected route, redirect to login
   const isProtectedRoute = !request.nextUrl.pathname.startsWith("/login") &&
-    !request.nextUrl.pathname.startsWith("/auth");
+    !request.nextUrl.pathname.startsWith("/auth") &&
+    !request.nextUrl.pathname.startsWith("/api/webhooks");
 
   if (!user && isProtectedRoute) {
     const url = request.nextUrl.clone();
