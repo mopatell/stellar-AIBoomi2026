@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { mergeAndDeleteBranch } from "@/lib/github";
 import { NextResponse } from "next/server";
 import {
   verifyTwilioSignature,
@@ -22,7 +23,7 @@ function parseFormData(body: string): Record<string, string> {
 
 // Command handlers
 async function handleHelp(): Promise<string> {
-  return `🤖 AI Boomi Commands:
+  return `🤖 CrewAI Commands:
 
 • create task <repo> | <title> | <description>
   Example: create task owner/repo | Fix bug | Fix the login issue
@@ -32,6 +33,9 @@ async function handleHelp(): Promise<string> {
 
 • list agents
   Shows all agents with status
+
+• merge <branch>
+  Merge branch into main and delete it
 
 • help
   Shows this message`;
@@ -165,6 +169,67 @@ Branch: ${branch}
 Repo: ${repo}`;
 }
 
+async function handleMerge(branchName: string): Promise<string> {
+  const supabase = await createClient();
+
+  // Find task by branch
+  const { data: task, error } = await supabase
+    .from("tasks")
+    .select("id, title, repo, branch, status, agent:agents(id, name)")
+    .eq("branch", branchName)
+    .single();
+
+  if (error || !task) {
+    return `❌ No task found with branch: ${branchName}`;
+  }
+
+  if (task.status !== "completed") {
+    return `❌ Task "${task.title}" is not completed (status: ${task.status})`;
+  }
+
+  if (!task.repo) {
+    return `❌ Task "${task.title}" has no repo configured`;
+  }
+
+  // Perform merge
+  const result = await mergeAndDeleteBranch(task.repo, task.branch!, task.title);
+
+  if (!result.success) {
+    return `❌ Merge failed: ${result.error}`;
+  }
+
+  // Update task metadata
+  await supabase
+    .from("tasks")
+    .update({
+      metadata: {
+        merged: true,
+        merged_at: new Date().toISOString(),
+        merge_sha: result.sha,
+      },
+    })
+    .eq("id", task.id);
+
+  // Log activity
+  const agent = task.agent as unknown as { id: string; name: string } | null;
+  await supabase.from("activity").insert({
+    agent_id: agent?.id || null,
+    event_type: "branch_merged",
+    title: `Branch "${task.branch}" merged via WhatsApp`,
+    metadata: {
+      task_id: task.id,
+      task_title: task.title,
+      repo: task.repo,
+      branch: task.branch,
+      merge_sha: result.sha,
+    },
+  });
+
+  return `✅ Merged "${task.branch}" into main
+Task: ${task.title}
+${result.message}`;
+}
+
 // Parse and route commands
 async function processCommand(message: string): Promise<string> {
   const trimmed = message.trim().toLowerCase();
@@ -184,6 +249,11 @@ async function processCommand(message: string): Promise<string> {
   if (trimmed.startsWith("create task ")) {
     const args = message.trim().slice("create task ".length);
     return handleCreateTask(args);
+  }
+
+  if (trimmed.startsWith("merge ")) {
+    const branch = message.trim().slice("merge ".length).trim();
+    return handleMerge(branch);
   }
 
   // Unknown command

@@ -21,7 +21,7 @@ export function Nav() {
       <div className="p-4 border-b border-zinc-800">
         <h1 className="text-lg font-semibold text-white flex items-center gap-2">
           <Bot className="w-5 h-5 text-blue-500" />
-          AI Boomi
+          CrewAI
         </h1>
       </div>
 

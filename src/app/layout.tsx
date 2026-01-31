@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AI Boomi - Agent Control Dashboard",
+  title: "CrewAI - Agent Control Dashboard",
   description: "Operations and observability platform for AI coding agents",
 };
 

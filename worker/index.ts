@@ -87,7 +87,7 @@ async function processNextTask(): Promise<void> {
 
 async function main(): Promise<void> {
   console.log("=".repeat(60));
-  console.log("AI Boomi Worker Started");
+  console.log("CrewAI Worker Started");
   console.log(`Poll interval: ${POLL_INTERVAL}ms`);
   console.log(`Repos base path: ${process.env.REPOS_BASE_PATH || "./repos"}`);
   console.log("=".repeat(60));

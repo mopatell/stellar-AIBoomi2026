@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { GitBranch, MoreVertical, Trash2 } from "lucide-react";
+import { GitBranch, GitMerge, MoreVertical, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -12,6 +12,7 @@ interface Task {
   status: string;
   branch: string | null;
   agent: { id: string; name: string } | null;
+  metadata?: { merged?: boolean } | null;
 }
 
 const statusStyles = {
@@ -27,6 +28,8 @@ export function TaskRow({ task }: { task: Task }) {
   const [status, setStatus] = useState(task.status);
   const [showMenu, setShowMenu] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const [merged, setMerged] = useState(task.metadata?.merged ?? false);
   const router = useRouter();
 
   const statusStyle = statusStyles[status as keyof typeof statusStyles] ?? statusStyles.pending;
@@ -68,6 +71,30 @@ export function TaskRow({ task }: { task: Task }) {
     }
   };
 
+  const handleMerge = async () => {
+    if (!confirm(`Merge branch "${task.branch}" into main?`)) return;
+
+    setMerging(true);
+    setShowMenu(false);
+    try {
+      const res = await fetch(`/api/tasks/${task.id}/merge`, {
+        method: "POST",
+      });
+
+      if (res.ok) {
+        setMerged(true);
+        router.refresh();
+      } else {
+        const data = await res.json();
+        alert(`Merge failed: ${data.error}`);
+      }
+    } finally {
+      setMerging(false);
+    }
+  };
+
+  const canMerge = status === "completed" && task.branch && !merged;
+
   return (
     <div className="p-4 hover:bg-zinc-800/50 transition-colors relative">
       <div className="flex items-start justify-between gap-4">
@@ -93,6 +120,12 @@ export function TaskRow({ task }: { task: Task }) {
           <span className={`px-2 py-1 rounded text-xs font-medium ${statusStyle}`}>
             {status.replace("_", " ")}
           </span>
+          {merged && (
+            <span className="px-2 py-1 rounded text-xs font-medium bg-purple-500/20 text-purple-400 flex items-center gap-1">
+              <GitMerge className="w-3 h-3" />
+              merged
+            </span>
+          )}
           <button
             onClick={() => setShowMenu(!showMenu)}
             className="p-1 text-zinc-400 hover:text-white rounded"
@@ -120,6 +153,18 @@ export function TaskRow({ task }: { task: Task }) {
               {s.replace("_", " ")}
             </button>
           ))}
+          {canMerge && (
+            <div className="border-t border-zinc-700 mt-1 pt-1">
+              <button
+                onClick={handleMerge}
+                disabled={merging}
+                className="w-full px-3 py-1.5 text-left text-sm text-green-400 hover:bg-zinc-700 flex items-center gap-2 disabled:opacity-50"
+              >
+                <GitMerge className="w-3 h-3" />
+                {merging ? "Merging..." : "Merge to Main"}
+              </button>
+            </div>
+          )}
           <div className="border-t border-zinc-700 mt-1 pt-1">
             <button
               onClick={handleDelete}
