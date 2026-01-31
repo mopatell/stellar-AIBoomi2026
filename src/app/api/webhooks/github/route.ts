@@ -2,6 +2,21 @@ import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 
+// Patterns that indicate task completion in commit messages
+const COMPLETION_PATTERNS = [
+  /\btask\s*complete[d]?\b/i,
+  /\bcloses?\s*task\b/i,
+  /\bcompletes?\s*task\b/i,
+  /\bfinish(es|ed)?\s*task\b/i,
+  /\bdone\s*with\s*task\b/i,
+  /\btask\s*done\b/i,
+];
+
+function isCompletionCommit(message: string | null): boolean {
+  if (!message) return false;
+  return COMPLETION_PATTERNS.some((pattern) => pattern.test(message));
+}
+
 // Verify GitHub webhook signature
 function verifySignature(payload: string, signature: string | null): boolean {
   if (!signature) return false;
@@ -160,25 +175,87 @@ export async function POST(request: Request) {
     });
   }
 
-  // Update task status to in_progress if it was pending
-  if (task && task.status === "pending") {
-    await supabase
-      .from("tasks")
-      .update({ status: "in_progress" })
-      .eq("id", task.id);
+  // Check if any commit message indicates task completion
+  const hasCompletionCommit = commits.some((commit: { message: string | null }) =>
+    isCompletionCommit(commit.message)
+  );
 
-    await supabase.from("activity").insert({
-      agent_id: agent?.id || null,
-      event_type: "task_assigned",
-      title: `Task "${task.title}" started (first commit received)`,
-      metadata: { task_id: task.id },
-    });
+  // Update task status
+  if (task) {
+    if (hasCompletionCommit && task.status !== "completed") {
+      // Mark task as completed
+      await supabase
+        .from("tasks")
+        .update({ status: "completed", completed_at: new Date().toISOString() })
+        .eq("id", task.id);
+
+      await supabase.from("activity").insert({
+        agent_id: agent?.id || null,
+        event_type: "task_completed",
+        title: `Task "${task.title}" completed`,
+        metadata: { task_id: task.id },
+      });
+    } else if (task.status === "pending") {
+      // Mark task as in_progress
+      await supabase
+        .from("tasks")
+        .update({ status: "in_progress" })
+        .eq("id", task.id);
+
+      await supabase.from("activity").insert({
+        agent_id: agent?.id || null,
+        event_type: "task_assigned",
+        title: `Task "${task.title}" started (first commit received)`,
+        metadata: { task_id: task.id },
+      });
+    }
+  }
+
+  // Update agent status based on actual task states
+  if (agent) {
+    // Always check the current state of all tasks for this agent
+    const { data: pendingTasks } = await supabase
+      .from("tasks")
+      .select("id")
+      .eq("agent_id", agent.id)
+      .in("status", ["pending", "in_progress"]);
+
+    const hasPendingTasks = pendingTasks && pendingTasks.length > 0;
+
+    if (!hasPendingTasks && agent.status === "working") {
+      // No pending tasks, set agent to idle
+      await supabase
+        .from("agents")
+        .update({ status: "idle" })
+        .eq("id", agent.id);
+
+      await supabase.from("activity").insert({
+        agent_id: agent.id,
+        event_type: "agent_updated",
+        title: `${agent.name} is now idle (all tasks completed)`,
+        metadata: { previous_status: "working", new_status: "idle" },
+      });
+    } else if (hasPendingTasks && agent.status !== "working") {
+      // Has pending tasks, set agent to working
+      await supabase
+        .from("agents")
+        .update({ status: "working" })
+        .eq("id", agent.id);
+
+      await supabase.from("activity").insert({
+        agent_id: agent.id,
+        event_type: "agent_updated",
+        title: `${agent.name} is now working`,
+        metadata: { previous_status: agent.status, new_status: "working" },
+      });
+    }
   }
 
   return NextResponse.json({
     success: true,
     processed: results.length,
     commits: results,
+    task_completed: hasCompletionCommit,
   });
 }
 
