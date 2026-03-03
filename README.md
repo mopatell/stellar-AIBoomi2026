@@ -17,16 +17,6 @@
 
 ---
 
-## 🎬 Demo
-
-<div align="center">
-
-[![Watch the Demo](https://img.shields.io/badge/▶_Watch_Demo_on_YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/watch?v=clYxa3KuLmc)
-
-</div>
-
----
-
 ## 📸 Screenshots
 
 <div align="center">
